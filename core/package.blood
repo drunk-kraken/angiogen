@@ -1,0 +1,10 @@
+/// Angiogen: a slime mold grown in Blood and shipped as one freestanding WebAssembly module.
+Package {
+    name: "angiogen"
+    version: "0.1.0"
+    src: "."
+    entry: "angio.version"
+    deps: []
+    caps: []
+    ffi: Ffi { symbols: ["angio_*"] }
+}

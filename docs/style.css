@@ -1,0 +1,55 @@
+@font-face { font-family: Outfit; src: url(outfit.woff) format("woff"); font-weight: 100 900; font-display: swap; }
+:root { --paper: #F5F6F6; --ink: #111314; --cyan: #00C4D6; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #060408; color: var(--paper); font-family: Outfit, system-ui, sans-serif; }
+a { color: inherit; text-decoration-color: var(--cyan); text-underline-offset: 3px; }
+
+#stage { position: fixed; inset: 0; display: grid; gap: 2px; background: #000; touch-action: none; cursor: crosshair; }
+#stage.split { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.dish { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
+.dish canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+.dish .label { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: 500 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--paper); background: rgba(17,19,20,.72); padding: 6px 9px; border-radius: 999px; pointer-events: none; }
+.split .dish:nth-child(-n+2) .label { top: auto; bottom: 12px; transform: none; }
+.split .dish:nth-child(n+3) .label { top: 12px; transform: none; }
+
+body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 120px; background: linear-gradient(rgba(0,0,0,.7), transparent); pointer-events: none; }
+.top { position: fixed; left: 20px; top: 18px; pointer-events: none; text-shadow: 0 1px 12px #000; }
+.top a { pointer-events: auto; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--cyan); flex: none; }
+h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.by { font-size: 13px; opacity: .75; }
+.tag { margin: 6px 0 0 24px; font-size: 15px; }
+
+.code { position: fixed; right: 20px; top: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.code code { font: 500 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; background: rgba(17,19,20,.78); border: 1px solid rgba(0,196,214,.45); color: var(--paper); padding: 8px 12px; border-radius: 12px; backdrop-filter: blur(8px); }
+#stats { font-size: 12px; opacity: .7; text-shadow: 0 1px 8px #000; font-variant-numeric: tabular-nums; }
+
+.panel { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 20px); }
+.row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.group, .word { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 4px; background: rgba(245,246,246,.94); border-radius: 999px; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
+button { font: 500 14px/1 Outfit, system-ui, sans-serif; color: var(--ink); background: transparent; border: 0; border-radius: 999px; padding: 9px 13px; cursor: pointer; transition: background .15s, color .15s; }
+button:hover { background: rgba(17,19,20,.08); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+#genomes button[aria-pressed="true"] { background: var(--cyan); color: var(--ink); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.word input { font: 500 14px Outfit, system-ui, sans-serif; width: 120px; border: 0; background: transparent; color: var(--ink); padding: 0 10px; border-radius: 999px; }
+.word button { background: var(--ink); color: var(--paper); }
+
+.foot { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; gap: 12px; padding: 10px 20px; font-size: 12px; color: rgba(245,246,246,.75); background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+.links { display: flex; gap: 14px; }
+
+#loading, .noscript { position: fixed; inset: 0; display: grid; place-items: center; font-size: 18px; background: #060408; transition: opacity .5s; }
+#loading.done { opacity: 0; pointer-events: none; }
+
+@media (max-width: 760px) {
+  .top { left: 14px; top: 12px; }
+  h1 { font-size: 22px; }
+  .tag { font-size: 13px; }
+  .code { left: 14px; right: 14px; top: 78px; align-items: flex-start; }
+  .code code { font-size: 11px; }
+  .panel { bottom: 58px; }
+  .group, .word { border-radius: 18px; }
+  button { font-size: 12px; padding: 8px 9px; }
+  .foot { flex-direction: column; gap: 4px; padding: 8px 14px; font-size: 11px; }
+}

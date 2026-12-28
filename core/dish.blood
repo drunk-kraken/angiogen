@@ -1,0 +1,332 @@
+/// The petri dish: agents, their trails, and the food you paint.
+namespace angio
+
+pub const TURNS: u32 = 1024
+const MASK: u32 = 1023
+const TAU: f32 = 6.2831855
+
+@inline
+@overflow(wrap)
+pub fn mix32(x: u32) -> u32 {
+    let s: u32 = x ^ (x >> 16)
+    s = s * 0x7feb352d
+    s = s ^ (s >> 15)
+    s = s * 0x846ca68b
+    s ^ (s >> 16)
+}
+
+@derive(Copy)
+pub struct Rng { s: u32 }
+
+pub fn Rng.new(seed: u32) -> Rng { Rng { s: mix32(seed ^ 0x9e3779b9) | 1 } }
+
+@inline
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u32 {
+    let x = r.s
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    r.s = x
+    x
+}
+
+/// Uniform in [0, 1).
+@inline
+pub fn Rng.unit(mut r: Rng) -> f32 { (r.next() >> 8).to_f32() * 0.000000059604645 }
+
+/// Where a colony starts.
+@derive(Copy, Eq)
+pub enum Seed { Scatter, Twins, Bands, Core }
+
+pub struct Dish {
+    w: u64
+    h: u64
+    n: u64
+    tick: u64
+    rng: Rng
+    cos: Vec<f32>
+    sin: Vec<f32>
+    x: Vec<f32>
+    y: Vec<f32>
+    dir: Vec<u32>
+    /// Trail of colony A, then colony B, each w*h long.
+    trail: Vec<f32>
+    scratch: Vec<f32>
+    /// Food (positive) or repellent (negative).
+    food: Vec<f32>
+    /// Food that stays until cleared, used to grow shapes.
+    lure: Vec<f32>
+    twins: bool
+    palette: u32
+    lut: Vec<u32>
+}
+
+pub fn Dish.new(w: u64, h: u64, n: u64, seed: u32, shape: Seed) -> Dish {
+    let cells = w * h
+    let cos = Vec.filled<f32>(1024, 0.0)
+    let sin = Vec.filled<f32>(1024, 0.0)
+    for i in 0..1024u64 {
+        let a = i.to_f32() * TAU / 1024.0
+        cos[i] = a.cos()
+        sin[i] = a.sin()
+    }
+    let d = Dish {
+        w, h, n,
+        tick: 0,
+        rng: Rng.new(seed),
+        cos: move cos,
+        sin: move sin,
+        x: Vec.filled<f32>(n, 0.0),
+        y: Vec.filled<f32>(n, 0.0),
+        dir: Vec.filled<u32>(n, 0),
+        trail: Vec.filled<f32>(cells * 2, 0.0),
+        scratch: Vec.filled<f32>(cells, 0.0),
+        food: Vec.filled<f32>(cells, 0.0),
+        lure: Vec.filled<f32>(cells, 0.0),
+        twins: shape == .Twins,
+        palette: 0,
+        lut: Vec.filled<u32>(512, 0),
+    }
+    d.place(shape)
+    d.set_palette(0)
+    d
+}
+
+fn Dish.place(mut d: Dish, shape: Seed) {
+    let fw = d.w.to_f32()
+    let fh = d.h.to_f32()
+    let half = d.n / 2
+    for i in 0..d.n {
+        let u = d.rng.unit()
+        let v = d.rng.unit()
+        let px = u * fw
+        let py = v * fh
+        let dir = d.rng.next() & MASK
+        match shape {
+            .Scatter => {}
+            .Twins => {
+                px = if i < half { u * fw * 0.6 } else { fw * 0.4 + u * fw * 0.6 }
+            }
+            .Bands => {
+                let band = (i % 3).to_f32()
+                py = (band + v * 0.8) * fh / 3.0 + (u * TAU * 2.0).sin() * fh * 0.05
+            }
+            .Core => {
+                let k = (dir).to_u64()
+                let rad = fw.min(fh) * 0.5 * u.sqrt()
+                px = fw * 0.5 + d.cos[k] * rad * (fw / fh).max(1.0)
+                py = fh * 0.5 + d.sin[k] * rad * (fh / fw).max(1.0)
+                dir = d.rng.next() & MASK
+            }
+        }
+        d.x[i] = wrap(px, fw)
+        d.y[i] = wrap(py, fh)
+        d.dir[i] = dir
+    }
+}
+
+@inline
+fn wrap(v: f32, size: f32) -> f32 {
+    let o = v
+    if o < 0.0 { o += size }
+    if o >= size { o -= size }
+    if o < 0.0 || o >= size { 0.0 } else { o }
+}
+
+/// Advance the dish one step under whichever genome is provided.
+pub fn Dish.step(mut d: Dish) needs { Genome } {
+    let t = Genome.traits()
+    d.advance(t)
+}
+
+fn Dish.advance(mut d: Dish, t: Traits) {
+    let w = d.w
+    let h = d.h
+    let cells = w * h
+    let fw = w.to_f32()
+    let fh = h.to_f32()
+    let half = if d.twins { d.n / 2 } else { d.n }
+    let sa = t.sense_angle
+    let sd = t.sense_dist.min(fw.min(fh) * 0.25)
+    let turn = t.turn
+    let speed = t.speed
+    let dep = t.deposit
+    let hunger = t.hunger
+    let riv = t.rivalry
+    let twins = d.twins
+    let seed = d.rng.next()
+
+    for i in 0..d.n {
+        let mine: u64 = if i < half { 0 } else { cells }
+        let other: u64 = if i < half { cells } else { 0 }
+        let px = d.x[i]
+        let py = d.y[i]
+        let dir = d.dir[i]
+
+        let f = sense(d.trail, d.food, d.lure, d.cos, d.sin, w, h, px, py, dir, sd, mine, other, twins, hunger, riv)
+        let l = sense(d.trail, d.food, d.lure, d.cos, d.sin, w, h, px, py, (dir + TURNS - sa) & MASK, sd, mine, other, twins, hunger, riv)
+        let r = sense(d.trail, d.food, d.lure, d.cos, d.sin, w, h, px, py, (dir + sa) & MASK, sd, mine, other, twins, hunger, riv)
+
+        let rnd = mix32(seed ^ i.to_u32())
+        let jitter = (rnd >> 8) % (turn / 2 + 1)
+        let amount = turn - turn / 4 + jitter
+        let here = py.to_u64() * w + px.to_u64()
+        if d.trail[mine + here] > 4.5 && d.lure[here] < 0.2 && (rnd & 3) == 0 {
+            dir = (dir + 256) & MASK
+        } else if f > l && f > r {
+        } else if f < l && f < r {
+            dir = if rnd & 1 == 0 { (dir + amount) & MASK } else { (dir + TURNS - amount) & MASK }
+        } else if l > r {
+            dir = (dir + TURNS - amount) & MASK
+        } else if r > l {
+            dir = (dir + amount) & MASK
+        }
+        let k = dir.to_u64()
+        let lu = d.lure[here]
+        let sp = if lu > 0.5 { speed * 0.6 } else { speed }
+        let nx = wrap(px + d.cos[k] * sp, fw)
+        let ny = wrap(py + d.sin[k] * sp, fh)
+        // A few agents wander off each step, which keeps the network from freezing.
+        if (rnd >> 20) < 6 && d.lure[here] < 0.2 {
+            nx = ((rnd & 1023).to_f32() / 1024.0) * fw
+            ny = (((rnd >> 10) & 1023).to_f32() / 1024.0) * fh
+        }
+        d.x[i] = nx
+        d.y[i] = ny
+        d.dir[i] = dir
+        let c = mine + ny.to_u64() * w + nx.to_u64()
+        let cur = d.trail[c]
+        d.trail[c] = cur + dep * (1.0 + lu * 1.5) * (1.0 - cur / 8.0).max(0.0)
+    }
+
+    diffuse(mut d.trail, mut d.scratch, 0, w, h, t.keep)
+    if twins { diffuse(mut d.trail, mut d.scratch, cells, w, h, t.keep) }
+    for c in 0..cells {
+        let lu = d.lure[c]
+        if lu > 0.7 && d.trail[c] < 1.8 { d.trail[c] += (lu - 0.7) * 0.06 }
+        let v = d.food[c]
+        if v != 0.0 {
+            let nv = v * 0.992
+            d.food[c] = if nv.abs() < 0.01 { 0.0 } else { nv }
+        }
+    }
+    d.tick += 1
+}
+
+@inline
+fn sense(trail: [f32], food: [f32], lure: [f32], cos: [f32], sin: [f32], w: u64, h: u64, px: f32, py: f32, dir: u32, sd: f32, mine: u64, other: u64, twins: bool, hunger: f32, riv: f32) -> f32 {
+    let k = dir.to_u64()
+    let sx = wrap(px + cos[k] * sd, w.to_f32())
+    let sy = wrap(py + sin[k] * sd, h.to_f32())
+    let c = sy.to_u64() * w + sx.to_u64()
+    let v = trail[mine + c] + food[c] * hunger * 1.5 + lure[c] * hunger * 0.2
+    if twins { v - trail[other + c] * riv } else { v }
+}
+
+/// 3x3 blur and decay, wrapping at the edges.
+fn diffuse(mut trail: Vec<f32>, mut tmp: Vec<f32>, off: u64, w: u64, h: u64, keep: f32) {
+    for y in 0..h {
+        let row = y * w
+        let o = off + row
+        tmp[row] = trail[o + w - 1] + trail[o] + trail[o + 1]
+        for x in 1..w - 1 {
+            tmp[row + x] = trail[o + x - 1] + trail[o + x] + trail[o + x + 1]
+        }
+        tmp[row + w - 1] = trail[o + w - 2] + trail[o + w - 1] + trail[o]
+    }
+    let s = keep / 9.0
+    for y in 0..h {
+        let up = (if y == 0 { h - 1 } else { y - 1 }) * w
+        let row = y * w
+        let dn = (if y + 1 == h { 0 } else { y + 1 }) * w
+        for x in 0..w {
+            trail[off + row + x] = (tmp[up + x] + tmp[row + x] + tmp[dn + x]) * s
+        }
+    }
+}
+
+/// Paint food (amount > 0) or repellent (amount < 0) in a soft disc.
+pub fn Dish.paint(mut d: Dish, cx: f32, cy: f32, radius: f32, amount: f32) {
+    let rad = radius.clamp(1.0, 200.0)
+    let x0 = (cx - rad).max(0.0).to_u64()
+    let y0 = (cy - rad).max(0.0).to_u64()
+    let x1 = std.num.min((cx + rad + 1.0).max(0.0).to_u64(), d.w)
+    let y1 = std.num.min((cy + rad + 1.0).max(0.0).to_u64(), d.h)
+    let cells = d.w * d.h
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let dx = x.to_f32() - cx
+            let dy = y.to_f32() - cy
+            let q = (dx * dx + dy * dy) / (rad * rad)
+            if q < 1.0 {
+                let c = y * d.w + x
+                let fall = 1.0 - q
+                d.food[c] = (d.food[c] + amount * fall).clamp(-4.0, 4.0)
+                if amount > 0.0 { d.trail[c] = (d.trail[c] + amount * fall * 0.8).min(8.0) }
+                if amount < 0.0 {
+                    d.trail[c] *= q
+                    d.trail[cells + c] *= q
+                }
+            }
+        }
+    }
+}
+
+/// Set a lasting lure from an 8-bit mask the size of the dish.
+pub fn Dish.set_lure(mut d: Dish, mask: [u8]) {
+    let cells = d.w * d.h
+    if mask.len() < cells { return }
+    for c in 0..cells { d.lure[c] = mask[c].to_f32() / 255.0 }
+    // Soften so agents can smell the shape from a distance.
+    for _ in 0..10u64 { diffuse(mut d.lure, mut d.scratch, 0, d.w, d.h, 1.0) }
+    for c in 0..cells {
+        let grain = 0.7 + (mix32(c.to_u32()) & 255).to_f32() / 425.0
+        d.lure[c] = d.lure[c] * 1.0 + mask[c].to_f32() / 255.0 * grain
+    }
+    // Seed part of the colony onto the shape so it fills in quickly.
+    let tries: u64 = 0
+    for i in 0..d.n {
+        if i % 2 != 0 { continue }
+        let c = d.rng.next().to_u64() % cells
+        tries = 0
+        while mask[c] < 128 && tries < 24 {
+            c = d.rng.next().to_u64() % cells
+            tries += 1
+        }
+        if mask[c] >= 128 {
+            d.x[i] = (c % d.w).to_f32()
+            d.y[i] = (c / d.w).to_f32()
+        }
+    }
+}
+
+pub fn Dish.clear_lure(mut d: Dish) {
+    for c in 0..d.w * d.h { d.lure[c] = 0.0 }
+}
+
+/// A fingerprint of the whole dish, for checking that two runs match bit for bit.
+@overflow(wrap)
+pub fn Dish.fingerprint(d: Dish) -> u32 {
+    let hsh: u32 = 2166136261
+    for i in 0..d.trail.len() {
+        hsh = (hsh ^ d.trail[i].to_bits()) * 16777619
+    }
+    for i in 0..d.n {
+        hsh = (hsh ^ d.x[i].to_bits() ^ d.dir[i]) * 16777619
+    }
+    hsh
+}
+
+/// Mean trail inside a rectangle.
+pub fn Dish.density(d: Dish, x0: u64, y0: u64, x1: u64, y1: u64) -> f32 {
+    let sum: f32 = 0.0
+    let cnt: f32 = 0.0
+    for y in y0..y1 {
+        for x in x0..x1 {
+            sum += d.trail[y * d.w + x]
+            cnt += 1.0
+        }
+    }
+    if cnt > 0.0 { sum / cnt } else { 0.0 }
+}

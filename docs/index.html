@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Angiogen · a slime mold grown in Blood</title>
+<meta name="description" content="A living slime mold simulated and rendered in the Blood programming language, running in your browser as WebAssembly. Swap its genome with provide.">
+<meta property="og:title" content="Angiogen · a slime mold grown in Blood">
+<meta property="og:description" content="Tens of thousands of agents, one WebAssembly module, zero imports. Feed it, cut it, swap its genome.">
+<meta property="og:image" content="https://drunk-kraken.github.io/angiogen/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="outfit.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage" aria-label="Slime mold simulation"></main>
+
+<header class="top">
+  <div class="brand">
+    <span class="dot"></span>
+    <h1>Angiogen</h1>
+    <span class="by">by The Drunk Kraken</span>
+  </div>
+  <p class="tag">A slime mold grown in <a href="https://github.com/anomalyco/blood">Blood</a>. Drag to feed it.</p>
+</header>
+
+<div class="code" aria-live="polite">
+  <code id="provide">provide { Genome.Veins } { dish.step() }</code>
+  <span id="stats"></span>
+</div>
+
+<section class="panel" aria-label="Controls">
+  <div class="group" id="genomes" role="group" aria-label="Genome"></div>
+  <div class="row">
+    <div class="group" id="tools" role="group" aria-label="Brush"></div>
+    <div class="group">
+      <button id="fever" type="button" aria-pressed="false" title="Wrap the genome in Genome.Fever">Fever</button>
+      <button id="split" type="button" aria-pressed="false" title="Same seed, four genomes">Split</button>
+      <button id="layout" type="button" title="Change the starting layout">Twins</button>
+      <button id="palette" type="button" title="Next palette">Palette</button>
+      <button id="reset" type="button" title="New seed">Reseed</button>
+      <button id="pause" type="button" aria-pressed="false">Pause</button>
+    </div>
+    <form id="word" class="word">
+      <input id="wordInput" maxlength="14" placeholder="Grow a word" aria-label="Word to grow" autocomplete="off">
+      <button type="submit">Grow</button>
+    </form>
+  </div>
+</section>
+
+<footer class="foot">
+  <span>Unofficial. Not affiliated with Anomaly or the Blood team.</span>
+  <span class="links">
+    <a href="https://github.com/drunk-kraken/angiogen">Source</a>
+    <a href="https://drunk-kraken.github.io/blood-by-example/">Blood by Example</a>
+    <a href="https://github.com/drunk-kraken/awesome-blood">Awesome Blood</a>
+  </span>
+</footer>
+
+<div id="loading">Waking the mold…</div>
+<noscript><div class="noscript">Angiogen needs JavaScript to load its WebAssembly module.</div></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

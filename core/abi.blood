@@ -1,0 +1,92 @@
+/// The WebAssembly surface. The host owns the pixel buffer; the dish lives behind a handle.
+namespace angio
+
+pub fn version() -> u32 { 1 }
+
+fn shape_of(s: u32) -> Seed {
+    match s {
+        1 => .Twins
+        2 => .Bands
+        3 => .Core
+        _ => .Scatter
+    }
+}
+
+@export("angio_new")
+pub fn angio_new(w: u32, h: u32, n: u32, seed: u32, shape: u32) -> u64 {
+    if w < 16 || h < 16 || w > 2048 || h > 2048 || n == 0 || n > 2000000 { return 0 }
+    std.hot.box_new<Dish>(Dish.new(w.to_u64(), h.to_u64(), n.to_u64(), seed, shape_of(shape)))
+}
+
+@export("angio_drop")
+pub fn angio_drop(hd: u64) -> bool { std.hot.try_box_drop<Dish>(hd) }
+
+/// Run `steps` ticks with genome `g` provided. `fever` wraps that genome in Genome.Fever.
+@export("angio_step")
+pub fn angio_step(hd: u64, g: u32, fever: u32, steps: u32) {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    let k = std.num.min(steps.to_u64(), 64)
+    if fever == 1 {
+        match g {
+            1 => provide { Genome.Capillaries, Genome.Fever } { run(mut d, k) }
+            2 => provide { Genome.Arteries, Genome.Fever } { run(mut d, k) }
+            3 => provide { Genome.Storm, Genome.Fever } { run(mut d, k) }
+            _ => provide { Genome.Veins, Genome.Fever } { run(mut d, k) }
+        }
+    } else {
+        match g {
+            1 => provide { Genome.Capillaries } { run(mut d, k) }
+            2 => provide { Genome.Arteries } { run(mut d, k) }
+            3 => provide { Genome.Storm } { run(mut d, k) }
+            _ => provide { Genome.Veins } { run(mut d, k) }
+        }
+    }
+}
+
+fn run(mut d: Dish, k: u64) needs { Genome } {
+    for _ in 0..k { d.step() }
+}
+
+@export("angio_paint")
+pub fn angio_paint(hd: u64, x: f32, y: f32, r: f32, amount: f32) {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    d.paint(x, y, r, amount)
+}
+
+@export("angio_lure")
+pub fn angio_lure(hd: u64, mask: [u8]) {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    if mask.len() == 0 { d.clear_lure() } else { d.set_lure(mask) }
+}
+
+@export("angio_palette")
+pub fn angio_palette(hd: u64, p: u32) {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    d.set_palette(p)
+}
+
+@export("angio_render")
+pub fn angio_render(hd: u64, mut out: [u32]) {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    d.render(mut out)
+}
+
+@export("angio_fingerprint")
+pub fn angio_fingerprint(hd: u64) -> u32 {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return 0 }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    d.fingerprint()
+}
+
+/// Mean trail across the dish: how busy the colony is.
+@export("angio_activity")
+pub fn angio_activity(hd: u64) -> f32 {
+    let .Some(d) = std.hot.try_box_take<Dish>(hd) else { return 0.0 }
+    defer { std.hot.box_put<Dish>(hd, move d) }
+    d.density(0, 0, d.w, d.h)
+}

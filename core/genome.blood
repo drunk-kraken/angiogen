@@ -1,0 +1,64 @@
+/// Genomes. The colony never knows which one it is running: it asks the `Genome` service,
+/// and whoever calls it decides with `provide`.
+namespace angio
+
+/// How one kind of mold behaves. Angles are in 1/1024 of a turn.
+@derive(Copy, Eq)
+pub struct Traits {
+    /// Angle between the forward sensor and each side sensor.
+    sense_angle: u32
+    /// How far ahead the sensors reach, in cells.
+    sense_dist: f32
+    /// How far an agent turns per step.
+    turn: u32
+    /// Cells travelled per step.
+    speed: f32
+    /// Trail left behind per step.
+    deposit: f32
+    /// Share of the trail kept after each step.
+    keep: f32
+    /// How strongly food pulls.
+    hunger: f32
+    /// How much the other colony repels this one.
+    rivalry: f32
+}
+
+pub service Genome default Genome.Veins {
+    fn traits() -> Traits
+}
+
+/// Classic branching veins.
+pub layer Genome.Veins: Genome {
+    fn traits() -> Traits {
+        Traits { sense_angle: 64, sense_dist: 9.0, turn: 128, speed: 1.0, deposit: 0.5, keep: 0.9, hunger: 6.0, rivalry: 1.5 }
+    }
+}
+
+/// Fine, dense capillaries.
+pub layer Genome.Capillaries: Genome {
+    fn traits() -> Traits {
+        Traits { sense_angle: 150, sense_dist: 4.0, turn: 110, speed: 0.7, deposit: 0.6, keep: 0.82, hunger: 6.0, rivalry: 1.5 }
+    }
+}
+
+/// Long, sparse highways.
+pub layer Genome.Arteries: Genome {
+    fn traits() -> Traits {
+        Traits { sense_angle: 40, sense_dist: 22.0, turn: 120, speed: 1.3, deposit: 0.45, keep: 0.94, hunger: 8.0, rivalry: 1.5 }
+    }
+}
+
+/// Restless, swirling filaments.
+pub layer Genome.Storm: Genome {
+    fn traits() -> Traits {
+        Traits { sense_angle: 110, sense_dist: 14.0, turn: 36, speed: 1.5, deposit: 0.4, keep: 0.95, hunger: 5.0, rivalry: 1.2 }
+    }
+}
+
+/// A wrapping layer: takes whatever genome sits below it and runs it hot.
+pub layer Genome.Fever: Genome needs { Genome } {
+    fn traits() -> Traits {
+        let t = Genome.traits()
+        Traits { speed: t.speed * 1.8, deposit: t.deposit * 1.5, keep: (t.keep + 0.03).min(0.97), ..t }
+    }
+}

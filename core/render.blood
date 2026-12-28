@@ -1,0 +1,73 @@
+/// Turns trails into pixels. Every pixel on screen is computed here.
+namespace angio
+
+pub const PALETTES: u32 = 4
+
+@inline
+fn rgb(r: f32, g: f32, b: f32) -> u32 {
+    let ri = r.clamp(0.0, 255.0).to_u32()
+    let gi = g.clamp(0.0, 255.0).to_u32()
+    let bi = b.clamp(0.0, 255.0).to_u32()
+    0xff000000 | (bi << 16) | (gi << 8) | ri
+}
+
+fn ramp(stops: [f32; 12], t: f32) -> u32 {
+    let s = t.clamp(0.0, 1.0) * 3.0
+    let i = s.to_u64()
+    if i > 2 { i = 2 }
+    let f = s - i.to_f32()
+    let a = i * 3
+    let b = a + 3
+    rgb(stops[a].lerp(stops[b], f), stops[a + 1].lerp(stops[b + 1], f), stops[a + 2].lerp(stops[b + 2], f))
+}
+
+pub fn Dish.set_palette(mut d: Dish, p: u32) {
+    d.palette = p % PALETTES
+    let a: [f32; 12] = match d.palette {
+        0 => [6.0, 4.0, 8.0, 120.0, 8.0, 30.0, 255.0, 50.0, 70.0, 255.0, 225.0, 200.0]
+        1 => [3.0, 8.0, 10.0, 0.0, 70.0, 90.0, 0.0, 196.0, 214.0, 230.0, 255.0, 255.0]
+        2 => [8.0, 6.0, 2.0, 110.0, 50.0, 0.0, 255.0, 170.0, 20.0, 255.0, 250.0, 210.0]
+        _ => [5.0, 3.0, 12.0, 70.0, 20.0, 140.0, 190.0, 90.0, 255.0, 250.0, 230.0, 255.0]
+    }
+    let b: [f32; 12] = if d.palette == 1 {
+        [0.0, 0.0, 0.0, 120.0, 8.0, 30.0, 255.0, 50.0, 70.0, 255.0, 225.0, 200.0]
+    } else {
+        [0.0, 0.0, 0.0, 0.0, 70.0, 90.0, 0.0, 196.0, 214.0, 230.0, 255.0, 255.0]
+    }
+    for i in 0..256u64 {
+        let t = i.to_f32() / 255.0
+        d.lut[i] = ramp(a, t)
+        d.lut[256 + i] = ramp(b, t)
+    }
+}
+
+@inline
+fn level(v: f32) -> u64 {
+    // Soft shoulder so dense veins glow instead of clipping.
+    let t = v / (v + 1.6)
+    (t * 280.0).min(255.0).to_u64()
+}
+
+@inline
+fn add_px(a: u32, b: u32) -> u32 {
+    let r = std.num.min((a & 255) + (b & 255), 255)
+    let g = std.num.min(((a >> 8) & 255) + ((b >> 8) & 255), 255)
+    let bl = std.num.min(((a >> 16) & 255) + ((b >> 16) & 255), 255)
+    0xff000000 | (bl << 16) | (g << 8) | r
+}
+
+/// Write w*h RGBA pixels into `out`.
+pub fn Dish.render(d: Dish, mut out: [u32]) {
+    let cells = d.w * d.h
+    if out.len() < cells { return }
+    for c in 0..cells {
+        let px = d.lut[level(d.trail[c])]
+        if d.twins { px = add_px(px, d.lut[256 + level(d.trail[cells + c])]) }
+        let f = d.food[c] + d.lure[c] * 0.15
+        if f > 0.05 {
+            let g = (f * 22.0).min(70.0)
+            px = add_px(px, rgb(g * 0.8, g, g * 0.5))
+        }
+        out[c] = px
+    }
+}
